@@ -1,0 +1,16 @@
+# Copyright The OpenTelemetry Authors
+# SPDX-License-Identifier: Apache-2.0
+
+file_format: definition/2
+attribute_groups:
+  - id: service.shipping
+    visibility: public
+    brief: Shipping service attributes
+    stability: stable
+    attributes:
+      - ref: demo.shipping.cost.total
+      - ref: demo.shipping.quote.items_count
+      - ref: demo.shipping.quote.cost.total
+      - ref: demo.shipping.tracking.id
+      - ref: demo.shipping.destination.country
+      - ref: demo.shipping.delay_ms
