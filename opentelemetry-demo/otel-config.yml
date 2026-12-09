@@ -13,6 +13,8 @@ logger_provider:
 meter_provider:
   readers:
     - periodic:
+        interval: 1000
+        timeout: 500
         exporter:
           otlp_http:
             endpoint: ${OTEL_EXPORTER_OTLP_ENDPOINT}/v1/metrics

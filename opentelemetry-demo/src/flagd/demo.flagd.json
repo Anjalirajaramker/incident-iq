@@ -114,6 +114,110 @@
         "off": 0
       }
     },
+    "incidentIqAdCpuDurationMs": {
+      "defaultVariant": "off",
+      "description": "Local IncidentIQ fault injection: maximum Ad CPU load duration",
+      "metadata": {
+        "schedulable": false
+      },
+      "state": "ENABLED",
+      "variants": {
+        "10s": 10000,
+        "15s": 15000,
+        "30s": 30000,
+        "5s": 5000,
+        "off": 0
+      }
+    },
+    "incidentIqAdCpuRunId": {
+      "defaultVariant": "off",
+      "description": "Local IncidentIQ fault injection: Ad CPU activation identifier",
+      "metadata": {
+        "schedulable": false
+      },
+      "state": "ENABLED",
+      "variants": {
+        "off": "off"
+      }
+    },
+    "incidentIqAdCpuWorkers": {
+      "defaultVariant": "off",
+      "description": "Local IncidentIQ fault injection: bounded Ad service CPU workers",
+      "metadata": {
+        "schedulable": false
+      },
+      "state": "ENABLED",
+      "variants": {
+        "off": 0,
+        "one": 1,
+        "two": 2
+      }
+    },
+    "incidentIqPaymentFailurePercent": {
+      "defaultVariant": "off",
+      "description": "Local IncidentIQ fault injection: percentage of payment requests that fail",
+      "metadata": {
+        "schedulable": false
+      },
+      "state": "ENABLED",
+      "variants": {
+        "10%": 10,
+        "100%": 100,
+        "25%": 25,
+        "50%": 50,
+        "75%": 75,
+        "off": 0
+      }
+    },
+    "incidentIqShippingHttp500Percent": {
+      "defaultVariant": "off",
+      "description": "Local IncidentIQ fault injection: percentage of shipping requests returning HTTP 500",
+      "metadata": {
+        "schedulable": false
+      },
+      "state": "ENABLED",
+      "variants": {
+        "10%": 10,
+        "100%": 100,
+        "25%": 25,
+        "50%": 50,
+        "75%": 75,
+        "off": 0
+      }
+    },
+    "incidentIqShippingLatencyMs": {
+      "defaultVariant": "off",
+      "description": "Local IncidentIQ fault injection: bounded shipping request latency in milliseconds",
+      "metadata": {
+        "schedulable": false
+      },
+      "state": "ENABLED",
+      "variants": {
+        "1000ms": 1000,
+        "100ms": 100,
+        "2500ms": 2500,
+        "250ms": 250,
+        "5000ms": 5000,
+        "500ms": 500,
+        "off": 0
+      }
+    },
+    "incidentIqShippingUnavailablePercent": {
+      "defaultVariant": "off",
+      "description": "Local IncidentIQ fault injection: percentage of shipping requests returning HTTP 503",
+      "metadata": {
+        "schedulable": false
+      },
+      "state": "ENABLED",
+      "variants": {
+        "10%": 10,
+        "100%": 100,
+        "25%": 25,
+        "50%": 50,
+        "75%": 75,
+        "off": 0
+      }
+    },
     "intlShippingSlowdown": {
       "defaultVariant": "off",
       "description": "Delays international shipping responses to simulate overseas shipping delay",

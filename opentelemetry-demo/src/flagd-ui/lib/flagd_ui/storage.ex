@@ -13,6 +13,15 @@ defmodule FlagdUi.Storage do
   @file_path Application.compile_env!(:flagd_ui, :storage_file_path)
 
   @topic "flags"
+  @incidentiq_fault_flags [
+    "incidentIqShippingLatencyMs",
+    "incidentIqShippingHttp500Percent",
+    "incidentIqShippingUnavailablePercent",
+    "incidentIqPaymentFailurePercent",
+    "incidentIqAdCpuWorkers",
+    "incidentIqAdCpuDurationMs",
+    "incidentIqAdCpuRunId"
+  ]
 
   def start_link(opts) do
     name = Keyword.get(opts, :name, Storage)
@@ -22,6 +31,10 @@ defmodule FlagdUi.Storage do
 
   @doc "PubSub topic carrying the configuration after every write."
   def topic, do: @topic
+
+  def set_fault_flags(variants, run_id, clear_run_id) do
+    GenServer.call(Storage, {:set_fault_flags, variants, run_id, clear_run_id})
+  end
 
   @impl true
   def init(_) do
@@ -48,6 +61,23 @@ defmodule FlagdUi.Storage do
   @impl true
   def handle_call(:read, _from, state) do
     {:reply, state, state}
+  end
+
+  def handle_call(
+        {:set_fault_flags, variants, run_id, clear_run_id},
+        _from,
+        state
+      ) do
+    case update_fault_flags(state, variants, run_id, clear_run_id) do
+      {:ok, new_state} ->
+        json_state = Jason.encode!(new_state, pretty: true)
+        write_state(json_state)
+        broadcast(new_state)
+        {:reply, :ok, new_state}
+
+      {:error, reason} ->
+        {:reply, {:error, reason}, state}
+    end
   end
 
   @impl true
@@ -99,6 +129,84 @@ defmodule FlagdUi.Storage do
       {flag, data} -> {flag, data}
     end)
     |> Map.new()
+  end
+
+  defp update_fault_flags(state, variants, run_id, clear_run_id)
+       when is_map(variants) and map_size(variants) > 0 and is_boolean(clear_run_id) do
+    cond do
+      not Enum.all?(Map.keys(variants), &(&1 in @incidentiq_fault_flags)) ->
+        {:error, "unsupported fault-injection flag"}
+
+      not valid_run_id?(variants, run_id, clear_run_id) ->
+        {:error, "invalid fault-injection run identifier"}
+
+      true ->
+        flags = Map.get(state, "flags", %{})
+
+        Enum.reduce_while(variants, {:ok, flags}, fn {flag_name, variant},
+                                                      {:ok, current_flags} ->
+          case update_fault_flag(
+                 current_flags,
+                 flag_name,
+                 variant,
+                 run_id,
+                 clear_run_id
+               ) do
+            {:ok, updated_flags} -> {:cont, {:ok, updated_flags}}
+            {:error, reason} -> {:halt, {:error, reason}}
+          end
+        end)
+        |> case do
+          {:ok, updated_flags} -> {:ok, Map.put(state, "flags", updated_flags)}
+          {:error, reason} -> {:error, reason}
+        end
+    end
+  end
+
+  defp update_fault_flags(_state, _variants, _run_id, _clear_run_id),
+    do: {:error, "fault-injection variants must be a non-empty map"}
+
+  defp valid_run_id?(variants, run_id, false) when is_binary(run_id) do
+    Map.get(variants, "incidentIqAdCpuRunId") == run_id and
+      Regex.match?(~r/\A[a-f0-9]{32}\z/, run_id)
+  end
+
+  defp valid_run_id?(variants, nil, true),
+    do: Map.get(variants, "incidentIqAdCpuRunId") == "off"
+
+  defp valid_run_id?(variants, nil, false),
+    do: not Map.has_key?(variants, "incidentIqAdCpuRunId")
+
+  defp valid_run_id?(_variants, _run_id, _clear_run_id), do: false
+
+  defp update_fault_flag(flags, flag_name, variant, run_id, clear_run_id) do
+    case Map.get(flags, flag_name) do
+      nil ->
+        {:error, "feature flag #{flag_name} is missing"}
+
+      flag when flag_name == "incidentIqAdCpuRunId" and is_binary(run_id) ->
+        updated_flag =
+          flag
+          |> Map.put("variants", %{"off" => "off", run_id => run_id})
+          |> Map.put("defaultVariant", run_id)
+
+        {:ok, Map.put(flags, flag_name, updated_flag)}
+
+      flag when flag_name == "incidentIqAdCpuRunId" and clear_run_id ->
+        updated_flag =
+          flag
+          |> Map.put("variants", %{"off" => "off"})
+          |> Map.put("defaultVariant", "off")
+
+        {:ok, Map.put(flags, flag_name, updated_flag)}
+
+      flag ->
+        if is_map(flag["variants"]) and Map.has_key?(flag["variants"], variant) do
+          {:ok, Map.put(flags, flag_name, Map.put(flag, "defaultVariant", variant))}
+        else
+          {:error, "variant #{variant} is not configured for #{flag_name}"}
+        end
+    end
   end
 
   defp write_state(json_string) do

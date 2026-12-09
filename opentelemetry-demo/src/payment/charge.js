@@ -36,7 +36,22 @@ module.exports.charge = async request => {
     }
 
     const numberVariant = await OpenFeature.getClient().getNumberValue("paymentFailure", 0);
+    const incidentIqFailurePercent =
+      process.env.INCIDENTIQ_FAULT_INJECTION_ENABLED === 'true'
+        ? await OpenFeature.getClient().getNumberValue('incidentIqPaymentFailurePercent', 0)
+        : 0;
     const emitRawPii = await OpenFeature.getClient().getBooleanValue("emitRawPii", false);
+
+    if (!Number.isFinite(incidentIqFailurePercent)
+        || incidentIqFailurePercent < 0
+        || incidentIqFailurePercent > 100) {
+      throw new Error('Invalid local payment fault-injection percentage.');
+    }
+
+    if (Math.random() * 100 < incidentIqFailurePercent) {
+      span.setAttribute('incidentiq.fault.injected', 'payment_dependency_failure');
+      throw new Error('Locally injected payment dependency failure.');
+    }
 
     if (numberVariant > 0) {
       // n% chance to fail with demo.user_context.loyalty_level=gold

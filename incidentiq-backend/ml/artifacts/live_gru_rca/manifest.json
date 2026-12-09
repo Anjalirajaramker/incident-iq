@@ -1,0 +1,159 @@
+{
+  "artifact_version": "20261209T060648713973Z",
+  "services": [
+    "adservice",
+    "cartservice",
+    "checkoutservice",
+    "currencyservice",
+    "productcatalogservice"
+  ],
+  "source_dataset": "/Users/abhiram/project/incidentiq/incidentiq-backend/datasets/rcaeval",
+  "experiment_count": 125,
+  "step_seconds": 1,
+  "sequence_length": 10,
+  "threshold_percentile": 95,
+  "model_config": {
+    "hidden_size": 32,
+    "num_layers": 2,
+    "epochs": 10,
+    "batch_size": 128,
+    "learning_rate": 0.001
+  },
+  "empirical_feature_units": {
+    "cpu": {
+      "quantity": "CPU utilization",
+      "unit": "percent (0-100)",
+      "median": 6.22,
+      "max": 44.5
+    },
+    "latency": {
+      "quantity": "RPC latency",
+      "unit": "seconds",
+      "median": 0.00485,
+      "max": 0.212
+    },
+    "load": {
+      "quantity": "request load",
+      "unit": "requests per minute",
+      "median": 100.0,
+      "max": 1252.0
+    },
+    "mem": {
+      "quantity": "memory usage",
+      "unit": "bytes",
+      "median": 39190528.0,
+      "max": 99430400.0
+    }
+  },
+  "prometheus_queries": {
+    "cpu_utilization": "\n        max by (container_name) (\n            container_cpu_utilization_ratio\n        )\n    ",
+    "memory_usage_bytes": "\n        max by (container_name) (\n            container_memory_usage_total_bytes\n        )\n    ",
+    "p95_latency": "((histogram_quantile(0.95, sum by (le, service_name) (rate(rpc_server_duration_milliseconds_bucket{service_name=\"ad\",rpc_service!=\"grpc.health.v1.Health\"}[5s]))) / 1000) or (histogram_quantile(0.95, sum by (le, service_name) (rate(rpc_server_duration_milliseconds_bucket{service_name=\"checkout\",rpc_service!=\"grpc.health.v1.Health\"}[5s]))) / 1000) or (histogram_quantile(0.95, sum by (le, service_name) (rate(rpc_server_call_duration_seconds_bucket{service_name=\"product-catalog\"}[5s])))) or (histogram_quantile(0.95, sum by (le, service_name) (rate(traces_span_metrics_duration_milliseconds_bucket{service_name=\"cart\",span_kind=~\"Server|SPAN_KIND_SERVER\"}[2m]))) / 1000) or (histogram_quantile(0.95, sum by (le, service_name) (rate(traces_span_metrics_duration_milliseconds_bucket{service_name=\"currency\",span_kind=~\"Server|SPAN_KIND_SERVER\"}[2m]))) / 1000))",
+    "request_rate": "((sum by (service_name) (rate(rpc_server_duration_milliseconds_count{service_name=\"ad\",rpc_service!=\"grpc.health.v1.Health\"}[5s])) * 60) or (sum by (service_name) (rate(rpc_server_duration_milliseconds_count{service_name=\"checkout\",rpc_service!=\"grpc.health.v1.Health\"}[5s])) * 60) or (sum by (service_name) (rate(rpc_server_call_duration_seconds_count{service_name=\"product-catalog\"}[5s])) * 60) or (sum by (service_name) (rate(traces_span_metrics_calls_total{service_name=\"cart\",span_kind=~\"Server|SPAN_KIND_SERVER\"}[2m])) * 60) or (sum by (service_name) (rate(traces_span_metrics_calls_total{service_name=\"currency\",span_kind=~\"Server|SPAN_KIND_SERVER\"}[2m])) * 60))"
+  },
+  "prometheus_freshness_queries": {
+    "cpu_utilization": "max by (container_name) (timestamp(container_cpu_utilization_ratio))",
+    "memory_usage_bytes": "max by (container_name) (timestamp(container_memory_usage_total_bytes))",
+    "p95_latency": "((max by (service_name) (timestamp(rpc_server_duration_milliseconds_bucket{service_name=\"ad\",rpc_service!=\"grpc.health.v1.Health\"}))) or (max by (service_name) (timestamp(rpc_server_duration_milliseconds_bucket{service_name=\"checkout\",rpc_service!=\"grpc.health.v1.Health\"}))) or (max by (service_name) (timestamp(rpc_server_call_duration_seconds_bucket{service_name=\"product-catalog\"}))) or (max by (service_name) (timestamp(traces_span_metrics_duration_milliseconds_count{service_name=\"cart\",span_kind=~\"Server|SPAN_KIND_SERVER\"}))) or (max by (service_name) (timestamp(traces_span_metrics_duration_milliseconds_count{service_name=\"currency\",span_kind=~\"Server|SPAN_KIND_SERVER\"}))))",
+    "request_rate": "((max by (service_name) (timestamp(rpc_server_duration_milliseconds_count{service_name=\"ad\",rpc_service!=\"grpc.health.v1.Health\"}))) or (max by (service_name) (timestamp(rpc_server_duration_milliseconds_count{service_name=\"checkout\",rpc_service!=\"grpc.health.v1.Health\"}))) or (max by (service_name) (timestamp(rpc_server_call_duration_seconds_count{service_name=\"product-catalog\"}))) or (max by (service_name) (timestamp(traces_span_metrics_calls_total{service_name=\"cart\",span_kind=~\"Server|SPAN_KIND_SERVER\"}))) or (max by (service_name) (timestamp(traces_span_metrics_calls_total{service_name=\"currency\",span_kind=~\"Server|SPAN_KIND_SERVER\"}))))"
+  },
+  "feature_compatibility": {
+    "schema_version": 1,
+    "status": "verified",
+    "service_population": [
+      "adservice",
+      "cartservice",
+      "checkoutservice",
+      "currencyservice",
+      "productcatalogservice"
+    ],
+    "sample_interval_seconds": 1,
+    "verification_scope": "empirical feature units; source metric definitions and aggregation remain unverified",
+    "empirical_reference": "re1ob_adservice_cpu_1/metrics.parquet"
+  },
+  "artifacts": {
+    "adservice": {
+      "weights": "adservice.state.pt",
+      "metadata": "adservice.metadata.json",
+      "weights_sha256": "6c95e4e517551a78105b3360c3aa9fa2f38ee595fdb25122161e36c5468bed39",
+      "metadata_sha256": "c763c59678d646ad4f93afdaf67f65005d8d77724c7681b6df899b5f6d30d98b",
+      "feature_names": [
+        "adservice_cpu",
+        "adservice_latency",
+        "adservice_load",
+        "adservice_mem"
+      ],
+      "threshold": 17.620479162534078,
+      "train_windows": 78075,
+      "calibration_windows": 25275
+    },
+    "cartservice": {
+      "weights": "cartservice.state.pt",
+      "metadata": "cartservice.metadata.json",
+      "weights_sha256": "b435226048b9a801434f6f1c6878c6031ccb9dc7f9c8f11a0b4c0571ce871722",
+      "metadata_sha256": "c4124b1324956c47690adbe09ec6b1eb3c54ab16771ed3be60e8dc8fcd72c09a",
+      "feature_names": [
+        "cartservice_cpu",
+        "cartservice_latency",
+        "cartservice_load",
+        "cartservice_mem"
+      ],
+      "threshold": 1.138453596830368,
+      "train_windows": 78075,
+      "calibration_windows": 25275
+    },
+    "checkoutservice": {
+      "weights": "checkoutservice.state.pt",
+      "metadata": "checkoutservice.metadata.json",
+      "weights_sha256": "2200b6ef8f37e50543fc761ef738ebd486075ac9d4a37f5e39582526737dae8b",
+      "metadata_sha256": "e5fde4c1cb25179d6e085121c0f805d7d1c78c8c767483f3fe89abe23d32075a",
+      "feature_names": [
+        "checkoutservice_cpu",
+        "checkoutservice_latency",
+        "checkoutservice_load",
+        "checkoutservice_mem"
+      ],
+      "threshold": 13.392462578474403,
+      "train_windows": 78075,
+      "calibration_windows": 25275
+    },
+    "currencyservice": {
+      "weights": "currencyservice.state.pt",
+      "metadata": "currencyservice.metadata.json",
+      "weights_sha256": "1fce6a0d3d313525f9db88eea85c592e17e6fe4c28ad3e506a4159ce8150a487",
+      "metadata_sha256": "82aafa1c38d9836a4e81ed16ccb3e36f1e009db0f2d254fc410eeec44ee745fe",
+      "feature_names": [
+        "currencyservice_cpu",
+        "currencyservice_latency",
+        "currencyservice_load",
+        "currencyservice_mem"
+      ],
+      "threshold": 0.7251721411943435,
+      "train_windows": 78075,
+      "calibration_windows": 25275
+    },
+    "productcatalogservice": {
+      "weights": "productcatalogservice.state.pt",
+      "metadata": "productcatalogservice.metadata.json",
+      "weights_sha256": "58c56f034acb1022872110fd86bb86c30e958e81b51c20c96c3e1609b4ef64e3",
+      "metadata_sha256": "7be504fde07376ac9bdfe9c117303111ff0362981b7ae52734d06d3d8f850e89",
+      "feature_names": [
+        "productcatalogservice_cpu",
+        "productcatalogservice_latency",
+        "productcatalogservice_load",
+        "productcatalogservice_mem"
+      ],
+      "threshold": 5.599544140447044,
+      "train_windows": 78075,
+      "calibration_windows": 25275
+    }
+  },
+  "threshold_calibration": {
+    "calibrated_at_utc": "2026-12-09T10:27:41.622516+00:00",
+    "sample_count": 30,
+    "healthy_traffic_required": true,
+    "method": "healthy_mean + z_threshold * floored_healthy_std",
+    "sigma_floor": "max(population_std, 0.05 * max(mean, 1.0), 0.15)",
+    "z_threshold": 3.0
+  }
+}

@@ -1,0 +1,367 @@
+Live RCAEval / Prometheus Metric Compatibility
+==============================================
+
+Decision
+--------
+Live GRU inference remains NOT READY. The evaluator's feature names and
+one-second dataset cadence are established, and the demo has server-side gRPC
+duration metrics. The training parquet files do not declare what their four
+service-level columns measure, their units, or how they were aggregated.
+Consequently, no Prometheus series can yet be certified as equivalent for
+all four features. The live mapping has since been changed to use gRPC
+duration metrics for latency and load, but this is still an unverified
+candidate mapping. The loader remains fail-closed until an evidence-backed
+training-to-live contract is provided.
+
+The original mapping and proposed queries described in sections 2-4 below
+reflect the implementation at the time of the initial audit. Section 7
+records the subsequent candidate mapping and configuration changes.
+
+Evidence inspected
+------------------
+- ml/evaluate_gru_rca.py
+- ml/live_gru_rca.py
+- ml/export_live_gru_artifacts.py
+- ml/results/final_benchmark_60_20_20/stage2_evidence.json
+- ml/results/stage1_diagnostics/timestamp_intervals_by_experiment.csv
+- app/metrics.py
+- opentelemetry-demo/compose.yaml
+- opentelemetry-demo/compose.observability.yaml
+- opentelemetry-demo/otel-config.yml
+- opentelemetry-demo/src/prometheus/prometheus-config.yaml
+- opentelemetry-demo/src/otel-collector/otelcol-config.yml
+- opentelemetry-demo/src/otel-collector/otelcol-config-observability.yml
+- opentelemetry-demo/src/grafana/provisioning/dashboards/demo/apm-dashboard.json
+
+1. What training actually does and does not establish
+-----------------------------------------------------
+The evaluator reads each RCAEval metrics.parquet file, selects numeric
+columns with a <service>_ prefix, sorts the column names, replaces infinities
+with missing values, forward-fills, and fills remaining missing values with
+zero. It does not derive CPU, latency, load, or memory from raw counters and
+does not aggregate metric series in the evaluator. StandardScaler is fitted
+later on the selected raw columns; scaling does not make different metric
+definitions equivalent.
+
+The resulting four-column order for each modeled service is:
+  <service>_cpu, <service>_latency, <service>_load, <service>_mem
+
+The modeled population is exactly adservice, cartservice, checkoutservice,
+currencyservice, and productcatalogservice. The dataset contains the RE1-OB
+service/fault experiments; the trained models are per service. The existing
+timestamp interval audit reports 4,200 intervals per experiment, all exactly
+1.0 seconds, and the evaluator uses ten-row windows.
+
+The local source code and results do not define the original metric names,
+units, aggregation window, denominator, or label-to-service mapping behind
+the four parquet columns. Existing benchmark evidence records residuals and
+scores, not a feature data dictionary. Therefore the following are verified
+only as column names and preprocessing behavior, not as actual measurement
+definitions:
+
+  Training column suffix  Confirmed from local pipeline             Unknown
+  ----------------------  -----------------------------------------  ----------------------------
+  _cpu                    numeric per-service column                 metric, unit, aggregation
+  _latency                numeric per-service column                 protocol, statistic, unit/window
+  _load                   numeric per-service column                 count/rate, unit/window
+  _mem                    numeric per-service column                 bytes/ratio, denominator
+
+No undocumented assumptions about these fields should be promoted to a
+training contract.
+
+No deployable bundle was present under ml/artifacts/live_gru_rca at inspection
+time, so model/scaler/threshold consistency could not be checked against a
+specific live release.
+
+2. Prometheus candidates and incompatibilities
+----------------------------------------------
+Service identity in compose is `ad`, `cart`, `checkout`, `currency`, and
+`product-catalog`; the corresponding model identities are the five names
+listed above. Container/service label presence and values must still be
+checked against actual Prometheus samples before deployment.
+
+Feature   Existing live source / candidate source                         Compatibility
+--------  --------------------------------------------------------------  ---------------------------
+CPU       container_cpu_utilization_ratio by container_name               Candidate container CPU
+          (existing app query); Docker Stats receiver is configured.     utilization only; the
+                                                                          parquet unit/semantics and
+                                                                          runtime label are unverified.
+
+Latency   Existing: HTTP histogram                                        Existing HTTP source is
+          http_server_request_duration_seconds_bucket.                    incompatible with the
+          Candidate: RPC histogram                                         modeled services' gRPC
+          rpc_server_duration_milliseconds_bucket.                         server path. Candidate RPC
+                                                                          p95 is in seconds below,
+                                                                          but training statistic/unit
+                                                                          remain unknown.
+
+Load      Existing: rate of HTTP                                          Existing HTTP request rate
+          http_server_request_duration_seconds_count.                     is incompatible with a
+          Candidate: rate of RPC                                          gRPC service request rate.
+          rpc_server_duration_milliseconds_count.                         Candidate is RPC completions
+                                                                          per second; training
+                                                                          definition/window unknown.
+
+Memory    container_memory_percent_ratio by container_name               Candidate container memory
+          (existing app query).                                           percentage/ratio only;
+                                                                          denominator and training
+                                                                          definition are unknown.
+
+The checked-in APM dashboard contains `rpc_server_duration_milliseconds_*`
+series grouped by `service_name`, so gRPC server measurements are represented
+in the demo. This is stronger evidence than the current HTTP-only live mapping,
+but does not prove that the offline `_latency` and `_load` columns use these
+same measurement definitions.
+
+The Docker Stats receiver config has no explicit collection_interval; its
+receiver default is 10 seconds. The repository's live CPU/memory queries use
+the named Prometheus series above, but this configuration does not establish
+that those exact series are emitted at the dataset's one-second cadence.
+The exact `container_memory_percent_ratio` measurement and denominator are
+not defined in the checked-in collector configuration.
+
+3. Exact PromQL candidates
+-------------------------
+These are proposed replacements/candidates only. Do not activate them as GRU
+features until their canonical quantity, unit, aggregation, and population
+are shown to match the RCAEval source columns and artifact metadata.
+
+CPU, retaining the current container-level metric and filtering the modeled
+compose containers:
+
+  max by (container_name) (
+    container_cpu_utilization_ratio{
+      container_name=~"^(ad|cart|checkout|currency|product-catalog)$"
+    }
+  )
+
+Latency, service-wide gRPC server p95. The histogram's `le` values are
+milliseconds, so convert the quantile result to seconds after calculation:
+
+  histogram_quantile(
+    0.95,
+    sum by (le, service_name) (
+      rate(rpc_server_duration_milliseconds_bucket{
+        service_name=~"^(ad|cart|checkout|currency|product-catalog)$"
+      }[5m])
+    )
+  ) / 1000
+
+Load, gRPC server completions per second, aggregated across operations and
+instances for each service:
+
+  sum by (service_name) (
+    rate(rpc_server_duration_milliseconds_count{
+      service_name=~"^(ad|cart|checkout|currency|product-catalog)$"
+    }[5m])
+  )
+
+Memory, retaining the current container-level metric:
+
+  max by (container_name) (
+    container_memory_percent_ratio{
+      container_name=~"^(ad|cart|checkout|currency|product-catalog)$"
+    }
+  )
+
+The service filters above use the explicit compose container/service names.
+Confirm actual Prometheus labels before relying on them. If replicas are
+introduced, define and validate the intended service aggregation instead of
+assuming `max` matches training.
+
+4. One-second query cadence and source freshness
+------------------------------------------------
+The Prometheus configuration now sets both global `scrape_interval` and
+`evaluation_interval` to `1s`. `compose.observability.yaml` mounts this same
+configuration file. These settings affect Prometheus scrape targets and rule
+evaluation; they do not themselves create new samples for OTLP-pushed
+metrics. A `query_range` step of one second likewise controls evaluation
+points, not source observation cadence.
+
+The analyzer reads the actual source timestamp carried by each
+`timestamp(metric)` result. Its former 1.5-second age limit rejected earlier
+points in a ten-second query range whenever the underlying scrape interval
+was slower than one second; it also required source timestamps to advance
+exactly one second, clearing the sample buffer when a scrape value repeated
+at multiple query evaluation points.
+
+`MAX_STALENESS_SECONDS` is now 20 seconds. Fresh source samples from 5- or
+15-second scrape intervals can therefore contribute query-evaluation rows
+inside the ten-step window, while source timestamps more than 20 seconds old
+are rejected (including the requested >30-second stale case). Repeated source
+values at one-second query evaluation points are counted as valid rows when
+their source timestamp remains within this bound; they are not claimed to be
+independent one-second observations.
+
+5. Readiness gate implemented
+-----------------------------
+The live loader now requires a versioned, explicitly verified
+training-to-live feature contract for all four features and all five services.
+For each feature, the artifact must declare matching canonical quantity,
+unit, aggregation, and service population on both sides. A missing contract,
+an `unverified` contract, or any mismatch blocks analyzer construction.
+
+The exporter records the empirically supplied units and sets the contract
+status to verified for artifact loading; the original training source
+aggregations and the equivalence of the live PromQL aggregations remain
+unverified. The loader also requires the exact four-feature schema and a
+one-second dataset cadence, in addition to its existing checksum, scaler,
+threshold, query-schema, model-config, and service checks. During inference,
+freshness uses the 20-second source-age bound documented above. The existing
+API maps artifact/readiness failures to HTTP 503.
+
+The unit contract does not certify unresolved source semantics. Verify the
+live metric population and aggregation behavior before treating predictions
+as reliable.
+
+6. Required evidence and unresolved questions
+---------------------------------------------
+Before certifying the current FEATURE_QUERY_KEYS or an artifact, obtain:
+
+- The RCAEval RE1-OB source data dictionary or collection queries defining
+  each CPU, latency, load, and memory column, including units and aggregation.
+- Confirmation whether latency is a p95, mean, or another statistic and its
+  aggregation/window; confirmation whether load is a count or rate and its
+  window; confirmation of CPU ratio/cores and memory denominator.
+- Confirmation of per-service source labels and whether measurements are
+  service-level aggregates or individual containers/instances.
+- Actual Prometheus samples for each candidate series and all five modeled
+  services, including metric units, labels, and timestamp spacing.
+- A single offline artifact bundle whose metadata attests these definitions,
+  the one-second cadence, service population, scaler, threshold, and weights.
+
+No GRU architecture, training dataset, benchmark result, or Stage 2 ranking
+algorithm was changed during this audit. No model was exported, and no
+terminal command, test, or application was run for this update.
+
+7. Subsequent mapping/configuration update
+------------------------------------------
+The implementation was subsequently updated as a candidate; empirical
+equivalence to the offline columns is still unverified:
+
+- The live `request_rate` query now uses
+  `sum by (service_name) (rate(rpc_server_duration_milliseconds_count[5s]))`,
+  returning RPC completions per second.
+- The live p50/p95/p99 latency queries now use
+  `rpc_server_duration_milliseconds_bucket` with a 5-second rate window.
+  Quantiles are divided by 1000 after `histogram_quantile` to return seconds.
+- The live freshness queries for request rate and p95 now inspect timestamps
+  of the corresponding RPC count and bucket series.
+- HTTP error rate remains an HTTP query, with its rate window shortened to
+  5 seconds.
+- The five modeled demo services are configured with
+  `OTEL_METRIC_EXPORT_INTERVAL=1000` and
+  `OTEL_METRIC_EXPORT_TIMEOUT=500`. The ad service's declarative periodic
+  reader also sets interval 1000 and timeout 500.
+- The Collector's Docker Stats receiver now sets
+  `collection_interval: 1s`. The observability overlay does not define a
+  second Docker Stats receiver. Neither Collector config defines a metrics
+  batch processor timeout; the `batch` settings in the overlay are exporter
+  sending-queue settings, not pipeline batch processors.
+
+These settings and query changes have only been inspected in source; they
+have not been runtime-tested. RCAEval's per-feature source definitions,
+units, aggregation, and service mapping remain undocumented, so the existing
+compatibility gate must not be changed to `verified`.
+
+Component-default references
+----------------------------
+- Docker Stats receiver collection_interval default:
+  https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/receiver/dockerstatsreceiver/documentation.md
+- Span Metrics connector metrics_flush_interval default:
+  https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/connector/spanmetricsconnector/README.md
+
+8. Empirical unit contract and live query scaling (2026-12-09)
+-------------------------------------------------------------
+The empirical values below were supplied as verified from the baseline case
+`datasets/rcaeval/re1ob_adservice_cpu_1/metrics.parquet`. They establish the
+observed value scales for that case; min values were not included in the
+verification supplied here.
+
+Feature  Training unit            Median       Maximum
+-------  -----------------------  -----------  -----------
+cpu      percent (0-100)          6.22         44.50
+latency  seconds                   0.00485      0.212
+load     requests per minute       100.0        1252.0
+mem      bytes                     39,190,528   99,430,400
+
+The corresponding PromQL in `app/metrics.py` now applies these output scales.
+Live Prometheus samples show that `container_cpu_utilization_ratio` is already
+expressed on a 0-100 scale; do not multiply it again. The five GRU services
+accept the live labels `ad`, `cart`, `checkout`, `currency`, and
+`product-catalog` through the analyzer's service aliases.
+
+CPU:
+  max by (container_name) (container_cpu_utilization_ratio)
+
+Latency:
+  (histogram_quantile(
+    0.95,
+    sum by (le, service_name) (
+      rate(rpc_server_duration_milliseconds_bucket{
+        rpc_service!="grpc.health.v1.Health"
+      }[5s])
+    )
+  ) / 1000)
+  or histogram_quantile(
+    0.95,
+    sum by (le, service_name) (
+      rate(rpc_server_call_duration_seconds_bucket{
+        rpc_service!="grpc.health.v1.Health"
+      }[5s])
+    )
+  )
+  or (histogram_quantile(
+    0.95,
+    sum by (le, service_name) (
+      rate(traces_span_metrics_duration_milliseconds_bucket{
+        span_kind="SPAN_KIND_SERVER",
+        span_name!~"grpc.health.v1.Health.*"
+      }[5s])
+    )
+  ) / 1000)
+
+Load:
+  (sum by (service_name) (
+    rate(rpc_server_duration_milliseconds_count{
+      rpc_service!="grpc.health.v1.Health"
+    }[5s])
+  ) or sum by (service_name) (
+    rate(rpc_server_call_duration_seconds_count{
+      rpc_service!="grpc.health.v1.Health"
+    }[5s])
+  ) or sum by (service_name) (
+    rate(traces_span_metrics_calls_total{
+      span_kind="SPAN_KIND_SERVER",
+      span_name!~"grpc.health.v1.Health.*"
+    }[5s])
+  )) * 60
+
+Memory:
+  max by (container_name) (container_memory_usage_total_bytes)
+
+For latency and load, the first available source wins via PromQL `or`:
+native RPC duration metrics, RPC call-duration seconds metrics, then
+server-side Collector spanmetrics. The latter two metric families have
+seconds and milliseconds units respectively, so the latency query converts
+only the millisecond histograms to seconds. Every source excludes gRPC health
+checks. The load query converts the selected request rate to requests/minute.
+The live Prometheus label-name query confirmed that the byte metric is
+`container_memory_usage_total_bytes`. These runtime mappings establish live
+metric names and scales; they do not prove that the RCAEval latency statistic
+is p95 or that the five-second rate window matches its original aggregation.
+
+The artifact exporter now records these empirical units and marks the
+feature-compatibility contract verified; the loader also checks that manifest
+and per-service metadata carry the expected verified contract and one-second
+query cadence. This allows a newly exported bundle to pass artifact
+readiness. It does not replace checking that the live metric series exist and
+have the expected labels. The analyzer uses source timestamps for freshness,
+rejects samples older than 20 seconds, and accepts one missing feature value
+only when a fresh series permits a single-step forward fill.
+`samples_available` is the count of valid evaluation rows in the rolling
+ten-row buffer after that fill. Absent latency is zero-filled only when
+request load is explicitly zero.
+
+No commands, tests, model export, or application runtime were executed for
+this update.

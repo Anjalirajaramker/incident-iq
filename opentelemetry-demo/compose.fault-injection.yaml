@@ -1,0 +1,49 @@
+# Copyright The OpenTelemetry Authors
+# SPDX-License-Identifier: Apache-2.0
+
+services:
+  ad:
+    environment:
+      INCIDENTIQ_FAULT_INJECTION_ENABLED: "true"
+      _JAVA_OPTIONS: "-Xmx96m"
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+
+  flagd-ui:
+    environment:
+      - INCIDENTIQ_FAULT_API_TOKEN=${INCIDENTIQ_FAULT_API_TOKEN:?Set INCIDENTIQ_FAULT_API_TOKEN in your local environment}
+
+  payment:
+    environment:
+      - INCIDENTIQ_FAULT_INJECTION_ENABLED=true
+
+  shipping:
+    environment:
+      - INCIDENTIQ_FAULT_INJECTION_ENABLED=true
+
+  incidentiq-fault-controller:
+    profiles:
+      - incidentiq-fault-injection
+    build:
+      context: ./src/fault-controller
+      dockerfile: Dockerfile
+    container_name: incidentiq-fault-controller
+    environment:
+      - FLAGD_UI_URL=http://flagd-ui:${FLAGD_UI_PORT:-4000}
+      - INCIDENTIQ_FAULT_API_TOKEN=${INCIDENTIQ_FAULT_API_TOKEN:?Set INCIDENTIQ_FAULT_API_TOKEN in your local environment}
+    ports:
+      - "127.0.0.1:8099:8099"
+    depends_on:
+      flagd-ui:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 64M
+    read_only: true
+    tmpfs:
+      - /tmp
+    restart: unless-stopped

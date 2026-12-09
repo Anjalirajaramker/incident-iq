@@ -36,6 +36,7 @@ receivers:
     collection_interval: 10s
   docker_stats:
     endpoint: unix:///var/run/docker.sock
+    collection_interval: 1s
     metrics:
       container.blockio.io_serviced_recursive:
         enabled: true

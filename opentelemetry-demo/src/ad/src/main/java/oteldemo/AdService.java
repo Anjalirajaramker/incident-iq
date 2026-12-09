@@ -205,6 +205,24 @@ public final class AdService {
 
         CPULoad cpuload = CPULoad.getInstance();
         cpuload.execute(ffClient.getBooleanValue(AD_HIGH_CPU_FEATURE_FLAG, false, evaluationContext));
+        boolean localFaultInjectionEnabled =
+            "true".equals(System.getenv("INCIDENTIQ_FAULT_INJECTION_ENABLED"));
+        int boundedCpuWorkers = localFaultInjectionEnabled
+            ? ffClient.getIntegerValue("incidentIqAdCpuWorkers", 0, evaluationContext)
+            : 0;
+        cpuload.executeBounded(
+            boundedCpuWorkers,
+            localFaultInjectionEnabled
+                ? ffClient.getIntegerValue("incidentIqAdCpuDurationMs", 0, evaluationContext)
+                : 0,
+            localFaultInjectionEnabled
+                ? ffClient.getStringValue("incidentIqAdCpuRunId", "off", evaluationContext)
+                : "off");
+        if (boundedCpuWorkers > 0) {
+          span.setAttribute(
+              "incidentiq.fault.cpu_workers",
+              Math.min(boundedCpuWorkers, 2));
+        }
 
         span.setAttribute("demo.ad.context_keys", req.getContextKeysList().toString());
         span.setAttribute("demo.ad.context_keys.count", req.getContextKeysCount());

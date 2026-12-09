@@ -1,0 +1,2 @@
+run_id,experiment_count,interval_count,minimum_seconds,median_seconds,maximum_seconds,irregular_interval_count,irregular_definition
+20261208T152827392392Z,125,262478,1.0,1.0,1.0,0,Interval differs from that experiment's modal interval

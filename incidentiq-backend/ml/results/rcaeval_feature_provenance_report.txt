@@ -1,0 +1,255 @@
+RCAEval RE1-OB Feature Provenance
+================================
+
+Scope and conclusion
+--------------------
+This report traces the local GRU input columns to original author-published
+RCAEval/BARO material. It distinguishes evidence about BARO's released sample
+and RCAEval's later RE2/RE3 query examples from evidence specific to the
+RE1-OB per-case telemetry.
+
+The local RE1-OB files and evaluator establish four numeric, service-prefixed
+feature columns, but do not establish the collection query or complete
+measurement definition for any of those columns. BARO author material gives
+useful provenance for the broader source dataset: CPU utilization, resource
+metrics, application response time/request volume, and a preprocessing step
+that retains p90 latency. However, the available sources do not prove that
+every local RE1-OB column was produced by those exact BARO transformations.
+The exact RE1-OB metric queries, units, aggregation windows, and label mapping
+therefore remain unverified where noted below.
+
+Do not treat the later RCAEval RE2/RE3 PromQL examples as verified RE1-OB
+collection queries or use them to certify the live GRU feature mapping.
+
+Local training-data and evaluator evidence
+------------------------------------------
+- Local data path: datasets/rcaeval/re1ob_<service>_<fault>_<repeat>/metrics.parquet.
+- The local Hugging Face download metadata for
+  re1ob_adservice_cpu_1/metrics.parquet records revision
+  8b6c06a7a15bcecdbf70b611a13b789c5925dc17 and SHA-256
+  464dcc215afe145d37f8b107ea291df7ffc0691756d375c54ddc1c09d0a2ac74.
+  This identifies the cached object/revision, not the underlying metric
+  collection method.
+- The RCAEval dataset card describes metric columns as
+  `{service}_{metric}` and says its Parquet files are value-for-value,
+  lossless conversions of original metrics.json files. It says timestamps
+  are unioned, not resampled, filled, or interpolated in the stored files.
+- ml/evaluate_gru_rca.py selects numeric columns by `<service>_` prefix,
+  sorts the names, replaces infinities, forward-fills, and fills remaining
+  missing values with zero. It does not derive resource or application
+  metrics, apply PromQL, or perform a time-window aggregation.
+- The local evaluator models adservice, cartservice, checkoutservice,
+  currencyservice, and productcatalogservice. Its four selected names for a
+  service are `<service>_cpu`, `<service>_latency`, `<service>_load`, and
+  `<service>_mem`, in sorted order.
+- RCAEval's dataset card identifies RE1-OB as five fault types across five
+  target services, with five repetitions per fault/service pair. The BARO
+  Zenodo description names the fifth target as `productcatalogue`; the local
+  evaluator uses `productcatalogservice`. The exact source-label alias is
+  not documented in the inspected material.
+- A local timestamp audit reports 4,200 intervals of 1.0 second per
+  experiment. Because the stored format unions timestamps across metrics,
+  this proves the row timestamp cadence, not that every source metric was
+  independently observed once per second. Forward-fill in the evaluator can
+  also carry values across source gaps.
+
+Feature-by-feature findings
+---------------------------
+
+1. `<service>_cpu`
+
+Verified:
+- The local GRU receives a numeric column with this suffix; the evaluator
+  leaves its physical value unchanged before StandardScaler.
+- BARO's author README defines its example `cart_cpu` column as the CPU
+  utilization of service `cart`.
+- BARO's Zenodo description says the authors collected resource-level
+  metrics and used cAdvisor, among other monitoring agents.
+
+Not verified for the local RE1-OB column:
+- The exact Prometheus metric/source series and whether it is a counter rate,
+  CPU cores, percent of one core, or a normalized ratio.
+- Any multiplier, denominator, per-container aggregation, or rate window.
+- The container label and exact mapping from that label to each service.
+
+Related but not RE1-OB proof:
+- RCAEval's `docs/examples/prometheus_queries.json` gives
+  `sum(rate(container_cpu_usage_seconds_total[1m])) by (container) * 100`.
+  The accompanying `docs/CONVERT.md` explicitly describes those examples as
+  the cAdvisor/Istio queries used by RE2/RE3. This query is therefore a
+  reference for those suites, not verified provenance for RE1-OB.
+
+2. `<service>_latency`
+
+Verified:
+- The local GRU receives this numeric column unchanged before scaling.
+- BARO's author-published `baro/utility.py` removes columns ending in
+  `_latency-50` and renames `_latency-90` to `_latency`. Thus, in the BARO
+  sample-data preprocessing path, `_latency` means the p90 latency column,
+  not p50.
+- The BARO paper describes application-level response-time metrics.
+
+Not verified for the local RE1-OB column:
+- That the local RE1-OB `_latency` column passed through this exact BARO
+  preprocessing path and is therefore p90.
+- The original histogram/source metric, exact unit, bucket boundaries,
+  aggregation across operations/instances, and query window.
+
+Related but not RE1-OB proof:
+- The RCAEval RE2/RE3 query example calculates a p90 from
+  `istio_request_duration_milliseconds_bucket` over a 1-minute rate window,
+  grouped by `destination_workload`, and divides by 1000 to express seconds.
+  RCAEval's conversion documentation scopes those example queries to RE2/RE3;
+  they do not establish the RE1-OB collection query.
+
+3. `<service>_load`
+
+Verified:
+- The local GRU receives a numeric column with this suffix unchanged before
+  scaling.
+- BARO's supplementary instrumentation document describes application-level
+  metrics including request count per minute.
+- BARO's released sample-data format and author utility refer to a
+  `_workload` column, not `_load`.
+
+Not verified for the local RE1-OB column:
+- Whether `_load` is the same quantity as BARO's `_workload`, or whether a
+  rename occurred between the BARO sample and the local RE1-OB files.
+- Whether values are a request count, a rate (and its time unit), a workload
+  generator setting, or another load measurement.
+- The request direction (source or destination), operation/service
+  aggregation, source label, and time window.
+
+Related but not RE1-OB proof:
+- RCAEval's RE2/RE3 example uses
+  `sum(rate(istio_requests_total[1m])) by (destination_workload)`, which is
+  a request rate, grouped by the destination workload label. Its documented
+  suite scope prevents attributing this query to RE1-OB.
+- The paper's broad phrase "request count per minute" does not by itself
+  establish that local `_load` stores a per-minute count; it may describe
+  instrumentation more generally.
+
+4. `<service>_mem`
+
+Verified:
+- The local GRU receives a numeric column with this suffix unchanged before
+  scaling.
+- BARO describes collecting resource-level memory usage and identifies
+  cAdvisor as an example monitoring agent.
+
+Not verified for the local RE1-OB column:
+- The exact memory metric (for example, usage, working set, or resident
+  memory), unit, denominator, and aggregation.
+- Whether it is a byte quantity, a percentage, or a ratio.
+- The container label and how container instances are combined into a
+  service-level value.
+
+Related but not RE1-OB proof:
+- RCAEval's RE2/RE3 example uses
+  `container_memory_working_set_bytes`, summed by `container`. The
+  conversion documentation scopes those examples to RE2/RE3; the metric name
+  and byte unit must not be assumed for RE1-OB.
+
+Service population and labels
+-----------------------------
+The author Zenodo record states that five Online Boutique services were
+fault-injection targets: adservice, cartservice, checkoutservice,
+currencyservice, and productcatalogue. The local evaluator's selected
+population is the corresponding five names, with `productcatalogservice`
+used locally for the target called `productcatalogue` in the Zenodo
+description.
+
+The BARO sample uses `<service>_<metric>` column names; its data-processing
+code does not provide a complete RE1-OB mapping from every Kubernetes
+container or Istio workload label to those columns. RCAEval's later example
+queries use the `container` label for CPU/memory and
+`destination_workload` for request/latency series, but those are explicitly
+RE2/RE3 examples. Exact RE1-OB label mapping and treatment of sidecars,
+replicas, and non-target services remain unknown.
+
+Provenance chain and evidence boundary
+--------------------------------------
+1. BARO's Zenodo record describes the Online Boutique system, collection of
+   resource-level and service-level metrics, the five target services, and
+   fault/repetition design. It does not publish per-feature RE1-OB PromQL or
+   a units/aggregation data dictionary.
+2. BARO's README documents the `<service>_<metric>` convention and defines
+   `cart_cpu` as CPU utilization. BARO's utility code confirms its sample
+   preprocessing removes p50 latency and renames p90 latency to `latency`.
+3. RCAEval's paper says RE1 was introduced in the authors' prior
+   metric-based work. Its dataset card describes the RE1 case layout and
+   lossless conversion, but does not define the four physical measurements.
+4. The local evaluator selects and preprocesses columns; it does not
+   implement the original collector or query transformations.
+5. RCAEval's published PromQL example file provides explicit CPU, memory,
+   workload, and p50/p90 query definitions, but RCAEval's conversion guide
+   identifies them as the queries used by RE2/RE3. They are useful
+   comparison material only, not verified RE1-OB provenance.
+
+Evidence and references
+-----------------------
+Local:
+- ml/evaluate_gru_rca.py: feature selection, cleaning, and service list.
+- datasets/rcaeval/.cache/huggingface/download/re1ob_adservice_cpu_1/metrics.parquet.metadata:
+  cached revision and content digest.
+- datasets/rcaeval/re1ob_adservice_cpu_1/metrics.parquet and
+  inject_time.txt: local RE1-OB case files.
+- ml/results/live_metric_compatibility_report.txt: prior compatibility
+  assessment; it correctly leaves source definitions unresolved.
+
+Original-author and dataset references:
+- BARO README (data format and CPU example):
+  https://github.com/phamquiluan/baro#data-format
+- BARO author preprocessing code (`read_data`):
+  https://github.com/phamquiluan/baro/blob/main/baro/utility.py
+- BARO paper dataset record:
+  https://zenodo.org/records/11046533
+- BARO supplementary instrumentation-cost document:
+  https://github.com/phamquiluan/baro/blob/main/docs/running_time_and_instrumentation_cost.md
+- RCAEval dataset card and file-format description:
+  https://huggingface.co/datasets/phamquiluan/RCAEval
+- RCAEval paper:
+  https://arxiv.org/abs/2412.17015
+- RCAEval conversion documentation (scope of example queries):
+  https://github.com/phamquiluan/RCAEval/blob/main/docs/CONVERT.md
+- RCAEval example PromQL:
+  https://github.com/phamquiluan/RCAEval/blob/main/docs/examples/prometheus_queries.json
+
+Required evidence to resolve the remaining unknowns
+---------------------------------------------------
+- The RE1-OB collector/exporter configuration or the authors' exact
+  collection PromQL for each of the four features.
+- A mapping from each local RE1-OB parquet column to its original query,
+  source metric, unit, aggregation, and service/container label.
+- Confirmation that local `_load` is derived from BARO `_workload`, if that
+  equivalence is intended.
+- Per-feature source timestamps or collection configuration to distinguish
+  one-second row timestamps from one-second observations for every metric.
+
+No model, live feature mapping, artifact, benchmark result, or Prometheus
+configuration was changed during this provenance investigation. No training
+or application was run.
+
+Empirical baseline value-scale addendum (2026-12-09)
+----------------------------------------------------
+An empirical check of
+`datasets/rcaeval/re1ob_adservice_cpu_1/metrics.parquet` reports the
+following baseline value scales. These values are for the referenced
+adservice CPU-fault experiment; they do not establish original collection
+queries, full-suite per-service distributions, or aggregation windows.
+Minimum values were not included in the supplied verification.
+
+Column                Observed unit              Median       Maximum
+--------------------  -------------------------  -----------  -----------
+adservice_cpu         percent (0-100)             6.22         44.50
+adservice_latency     seconds                     0.00485      0.212
+adservice_load        requests per minute         100.0        1252.0
+adservice_mem         bytes                       39,190,528   99,430,400
+
+These observed units supersede the earlier statement that the local baseline
+value scales were entirely unknown. The original source metric names,
+latency statistic, memory definition, aggregation procedure, and service
+label mapping remain unverified. In particular, observed seconds do not
+prove that the training latency is p95, and observed requests/minute do not
+identify the source window used to calculate load. Do not treat the empirical
+unit check alone as proof that a live PromQL source is semantically identical.

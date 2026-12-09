@@ -33,6 +33,7 @@ defmodule FlagdUiWeb.Router do
     get "/read-file", FeatureController, :read
     post "/write", FeatureController, :write
     post "/write-to-file", FeatureController, :write
+    post "/incidentiq/fault-flags", FeatureController, :set_fault_flags
   end
 
   # Enable LiveDashboard and Swoosh mailbox preview in development

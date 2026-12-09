@@ -1,0 +1,206 @@
+{
+  "service": "cartservice",
+  "feature_names": [
+    "cartservice_cpu",
+    "cartservice_latency",
+    "cartservice_load",
+    "cartservice_mem"
+  ],
+  "feature_query_keys": {
+    "cartservice_cpu": "cpu_utilization",
+    "cartservice_latency": "p95_latency",
+    "cartservice_load": "request_rate",
+    "cartservice_mem": "memory_usage_bytes"
+  },
+  "feature_compatibility": {
+    "schema_version": 1,
+    "status": "verified",
+    "service_population": [
+      "adservice",
+      "cartservice",
+      "checkoutservice",
+      "currencyservice",
+      "productcatalogservice"
+    ],
+    "sample_interval_seconds": 1,
+    "features": {
+      "cartservice_cpu": {
+        "status": "verified",
+        "training": {
+          "column": "cartservice_cpu",
+          "quantity": "CPU utilization",
+          "unit": "percent (0-100)",
+          "aggregation": "one-second cadence; source aggregation unverified",
+          "population": "cartservice",
+          "empirical_reference": "re1ob_adservice_cpu_1/metrics.parquet"
+        },
+        "live": {
+          "source_query_key": "cpu_utilization",
+          "promql": "\n        max by (container_name) (\n            container_cpu_utilization_ratio\n        )\n    ",
+          "quantity": "CPU utilization",
+          "unit": "percent (0-100)",
+          "aggregation": "one-second cadence; source aggregation unverified",
+          "population": "cartservice"
+        },
+        "empirical_baseline": {
+          "quantity": "CPU utilization",
+          "unit": "percent (0-100)",
+          "median": 6.22,
+          "max": 44.5
+        }
+      },
+      "cartservice_latency": {
+        "status": "verified",
+        "training": {
+          "column": "cartservice_latency",
+          "quantity": "RPC latency",
+          "unit": "seconds",
+          "aggregation": "one-second cadence; source aggregation unverified",
+          "population": "cartservice",
+          "empirical_reference": "re1ob_adservice_cpu_1/metrics.parquet"
+        },
+        "live": {
+          "source_query_key": "p95_latency",
+          "promql": "((histogram_quantile(0.95, sum by (le, service_name) (rate(rpc_server_duration_milliseconds_bucket{service_name=\"ad\",rpc_service!=\"grpc.health.v1.Health\"}[5s]))) / 1000) or (histogram_quantile(0.95, sum by (le, service_name) (rate(rpc_server_duration_milliseconds_bucket{service_name=\"checkout\",rpc_service!=\"grpc.health.v1.Health\"}[5s]))) / 1000) or (histogram_quantile(0.95, sum by (le, service_name) (rate(rpc_server_call_duration_seconds_bucket{service_name=\"product-catalog\"}[5s])))) or (histogram_quantile(0.95, sum by (le, service_name) (rate(traces_span_metrics_duration_milliseconds_bucket{service_name=\"cart\",span_kind=~\"Server|SPAN_KIND_SERVER\"}[2m]))) / 1000) or (histogram_quantile(0.95, sum by (le, service_name) (rate(traces_span_metrics_duration_milliseconds_bucket{service_name=\"currency\",span_kind=~\"Server|SPAN_KIND_SERVER\"}[2m]))) / 1000))",
+          "quantity": "RPC latency",
+          "unit": "seconds",
+          "aggregation": "one-second cadence; source aggregation unverified",
+          "population": "cartservice"
+        },
+        "empirical_baseline": {
+          "quantity": "RPC latency",
+          "unit": "seconds",
+          "median": 0.00485,
+          "max": 0.212
+        }
+      },
+      "cartservice_load": {
+        "status": "verified",
+        "training": {
+          "column": "cartservice_load",
+          "quantity": "request load",
+          "unit": "requests per minute",
+          "aggregation": "one-second cadence; source aggregation unverified",
+          "population": "cartservice",
+          "empirical_reference": "re1ob_adservice_cpu_1/metrics.parquet"
+        },
+        "live": {
+          "source_query_key": "request_rate",
+          "promql": "((sum by (service_name) (rate(rpc_server_duration_milliseconds_count{service_name=\"ad\",rpc_service!=\"grpc.health.v1.Health\"}[5s])) * 60) or (sum by (service_name) (rate(rpc_server_duration_milliseconds_count{service_name=\"checkout\",rpc_service!=\"grpc.health.v1.Health\"}[5s])) * 60) or (sum by (service_name) (rate(rpc_server_call_duration_seconds_count{service_name=\"product-catalog\"}[5s])) * 60) or (sum by (service_name) (rate(traces_span_metrics_calls_total{service_name=\"cart\",span_kind=~\"Server|SPAN_KIND_SERVER\"}[2m])) * 60) or (sum by (service_name) (rate(traces_span_metrics_calls_total{service_name=\"currency\",span_kind=~\"Server|SPAN_KIND_SERVER\"}[2m])) * 60))",
+          "quantity": "request load",
+          "unit": "requests per minute",
+          "aggregation": "one-second cadence; source aggregation unverified",
+          "population": "cartservice"
+        },
+        "empirical_baseline": {
+          "quantity": "request load",
+          "unit": "requests per minute",
+          "median": 100.0,
+          "max": 1252.0
+        }
+      },
+      "cartservice_mem": {
+        "status": "verified",
+        "training": {
+          "column": "cartservice_mem",
+          "quantity": "memory usage",
+          "unit": "bytes",
+          "aggregation": "one-second cadence; source aggregation unverified",
+          "population": "cartservice",
+          "empirical_reference": "re1ob_adservice_cpu_1/metrics.parquet"
+        },
+        "live": {
+          "source_query_key": "memory_usage_bytes",
+          "promql": "\n        max by (container_name) (\n            container_memory_usage_total_bytes\n        )\n    ",
+          "quantity": "memory usage",
+          "unit": "bytes",
+          "aggregation": "one-second cadence; source aggregation unverified",
+          "population": "cartservice"
+        },
+        "empirical_baseline": {
+          "quantity": "memory usage",
+          "unit": "bytes",
+          "median": 39190528.0,
+          "max": 99430400.0
+        }
+      }
+    }
+  },
+  "prometheus_queries": {
+    "cpu_utilization": "\n        max by (container_name) (\n            container_cpu_utilization_ratio\n        )\n    ",
+    "memory_usage_bytes": "\n        max by (container_name) (\n            container_memory_usage_total_bytes\n        )\n    ",
+    "p95_latency": "((histogram_quantile(0.95, sum by (le, service_name) (rate(rpc_server_duration_milliseconds_bucket{service_name=\"ad\",rpc_service!=\"grpc.health.v1.Health\"}[5s]))) / 1000) or (histogram_quantile(0.95, sum by (le, service_name) (rate(rpc_server_duration_milliseconds_bucket{service_name=\"checkout\",rpc_service!=\"grpc.health.v1.Health\"}[5s]))) / 1000) or (histogram_quantile(0.95, sum by (le, service_name) (rate(rpc_server_call_duration_seconds_bucket{service_name=\"product-catalog\"}[5s])))) or (histogram_quantile(0.95, sum by (le, service_name) (rate(traces_span_metrics_duration_milliseconds_bucket{service_name=\"cart\",span_kind=~\"Server|SPAN_KIND_SERVER\"}[2m]))) / 1000) or (histogram_quantile(0.95, sum by (le, service_name) (rate(traces_span_metrics_duration_milliseconds_bucket{service_name=\"currency\",span_kind=~\"Server|SPAN_KIND_SERVER\"}[2m]))) / 1000))",
+    "request_rate": "((sum by (service_name) (rate(rpc_server_duration_milliseconds_count{service_name=\"ad\",rpc_service!=\"grpc.health.v1.Health\"}[5s])) * 60) or (sum by (service_name) (rate(rpc_server_duration_milliseconds_count{service_name=\"checkout\",rpc_service!=\"grpc.health.v1.Health\"}[5s])) * 60) or (sum by (service_name) (rate(rpc_server_call_duration_seconds_count{service_name=\"product-catalog\"}[5s])) * 60) or (sum by (service_name) (rate(traces_span_metrics_calls_total{service_name=\"cart\",span_kind=~\"Server|SPAN_KIND_SERVER\"}[2m])) * 60) or (sum by (service_name) (rate(traces_span_metrics_calls_total{service_name=\"currency\",span_kind=~\"Server|SPAN_KIND_SERVER\"}[2m])) * 60))"
+  },
+  "prometheus_freshness_queries": {
+    "cpu_utilization": "max by (container_name) (timestamp(container_cpu_utilization_ratio))",
+    "memory_usage_bytes": "max by (container_name) (timestamp(container_memory_usage_total_bytes))",
+    "p95_latency": "((max by (service_name) (timestamp(rpc_server_duration_milliseconds_bucket{service_name=\"ad\",rpc_service!=\"grpc.health.v1.Health\"}))) or (max by (service_name) (timestamp(rpc_server_duration_milliseconds_bucket{service_name=\"checkout\",rpc_service!=\"grpc.health.v1.Health\"}))) or (max by (service_name) (timestamp(rpc_server_call_duration_seconds_bucket{service_name=\"product-catalog\"}))) or (max by (service_name) (timestamp(traces_span_metrics_duration_milliseconds_count{service_name=\"cart\",span_kind=~\"Server|SPAN_KIND_SERVER\"}))) or (max by (service_name) (timestamp(traces_span_metrics_duration_milliseconds_count{service_name=\"currency\",span_kind=~\"Server|SPAN_KIND_SERVER\"}))))",
+    "request_rate": "((max by (service_name) (timestamp(rpc_server_duration_milliseconds_count{service_name=\"ad\",rpc_service!=\"grpc.health.v1.Health\"}))) or (max by (service_name) (timestamp(rpc_server_duration_milliseconds_count{service_name=\"checkout\",rpc_service!=\"grpc.health.v1.Health\"}))) or (max by (service_name) (timestamp(rpc_server_call_duration_seconds_count{service_name=\"product-catalog\"}))) or (max by (service_name) (timestamp(traces_span_metrics_calls_total{service_name=\"cart\",span_kind=~\"Server|SPAN_KIND_SERVER\"}))) or (max by (service_name) (timestamp(traces_span_metrics_calls_total{service_name=\"currency\",span_kind=~\"Server|SPAN_KIND_SERVER\"}))))"
+  },
+  "model_config": {
+    "input_size": 4,
+    "hidden_size": 32,
+    "num_layers": 2,
+    "sequence_length": 10
+  },
+  "train_ratio": 0.6,
+  "calibration_ratio": 0.2,
+  "threshold_percentile": 95,
+  "threshold": 1.138453596830368,
+  "calibration_windows": 25275,
+  "training_windows": 78075,
+  "training_experiments": 125,
+  "step_seconds": 1,
+  "scaler_mean": [
+    6.01673849231968,
+    0.10081680775495984,
+    86.09933585717371,
+    54495901.42707071
+  ],
+  "scaler_scale": [
+    1.1490046334217778,
+    0.3098412384282246,
+    35.84595437687007,
+    5624387.823651121
+  ],
+  "scaler_training_rows": 79200,
+  "training_config": {
+    "epochs": 10,
+    "batch_size": 128,
+    "learning_rate": 0.001,
+    "random_state": 42,
+    "train_ratio": 0.6,
+    "calibration_ratio": 0.2
+  },
+  "source_dataset": "/Users/abhiram/project/incidentiq/incidentiq-backend/datasets/rcaeval",
+  "trained_at_utc": "2026-12-09T06:05:37.468980+00:00",
+  "training_data_policy": "Only pre-injection normal data; first 60% per experiment for fitting and next 20% for calibration.",
+  "live_threshold_calibration": {
+    "calibrated_at_utc": "2026-12-09T10:27:41.622516+00:00",
+    "method": "healthy_mean + z_threshold * floored_healthy_std",
+    "sigma_floor": "max(population_std, 0.05 * max(mean, 1.0), 0.15)",
+    "samples": 30
+  },
+  "feature_thresholds": {
+    "cartservice_cpu": 1.2777749578158062,
+    "cartservice_latency": 1.4316670397917428,
+    "cartservice_load": 0.5217197890082994,
+    "cartservice_mem": 1.3226526021957397
+  },
+  "healthy_mean": 0.688453596830368,
+  "healthy_std": 0.15,
+  "feature_means": {
+    "cartservice_cpu": 0.8277749578158061,
+    "cartservice_latency": 0.981667039791743,
+    "cartservice_load": 0.0717197890082995,
+    "cartservice_mem": 0.8726526021957397
+  },
+  "feature_stds": {
+    "cartservice_cpu": 0.15,
+    "cartservice_latency": 0.15,
+    "cartservice_load": 0.15,
+    "cartservice_mem": 0.15
+  },
+  "z_threshold": 3.0
+}

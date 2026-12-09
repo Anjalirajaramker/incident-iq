@@ -1,0 +1,153 @@
+Live GRU Compatibility Audit
+===========================
+
+Status
+------
+Live predictions are NOT ready to be treated as reliable. The feature names
+and tensor dimensions align, but the live metric semantics and one-second
+sampling cadence have not been established. No runtime tests, model export,
+training, or application launch were performed for this audit.
+
+Evidence reviewed
+-----------------
+- ml/evaluate_gru_rca.py
+- ml/live_gru_rca.py
+- ml/export_live_gru_artifacts.py
+- app/metrics.py
+- app/incidents.py
+- opentelemetry-demo/src/prometheus/prometheus-config.yaml
+- opentelemetry-demo/compose.observability.yaml
+- opentelemetry-demo/src/flagd/demo.flagd.json
+- Existing final benchmark Stage 2 evidence and validation report
+
+1. Feature names, order, and dimensions
+---------------------------------------
+The evaluator selects numeric columns by service prefix and sorts their names.
+The benchmark evidence shows four features for each of the five modeled
+services, in this order:
+
+  <service>_cpu, <service>_latency, <service>_load, <service>_mem
+
+The service prefixes are adservice, cartservice, checkoutservice,
+currencyservice, and productcatalogservice. The exporter checks that each
+service has the same feature list across all 125 experiments. The live loader
+requires the feature list to be sorted, maps each suffix to one Prometheus
+query, and configures input_size from the feature count.
+
+Thus, the expected per-service tensor shape is (batch, 10, 4). The evaluator's
+model uses a two-layer GRU with hidden size 32. The live analyzer uses a
+10-timestep sequence and scores the final timestep's mean squared residual
+across the four standardized features.
+
+Finding: feature labels, ordering, and dimensions are structurally compatible
+for the inspected benchmark evidence. This does not establish that the values
+behind those labels measure the same quantities.
+
+2. Preprocessing, units, and Prometheus definitions
+---------------------------------------------------
+Training uses only rows before each injected fault. It fits StandardScaler on
+the first 60% of normal rows and uses the next 20% for calibration. The
+threshold is the 95th percentile of calibration reconstruction scores. Live
+inference applies the saved per-feature means and scales before scoring.
+
+The live feature mapping currently uses:
+
+  Feature suffix  Prometheus source/query                         Live meaning
+  --------------  ----------------------------------------------  ------------
+  _cpu            container_cpu_utilization_ratio                max by container_name
+  _latency        http_server_request_duration_seconds_bucket     HTTP p95, in seconds
+  _load           http_server_request_duration_seconds_count      HTTP requests/second,
+                                                                    rate over 5 minutes
+  _mem            container_memory_percent_ratio                  max by container_name
+
+The Prometheus application queries use a five-minute rate for HTTP request
+counts and latency buckets. The training feature columns and evaluator do
+not declare units or source metric definitions. Consequently, this audit
+cannot confirm whether training CPU is the same ratio, whether training
+latency is in seconds, whether training load is a five-minute request rate,
+or whether memory uses the same ratio denominator. StandardScaler does not
+make different metric definitions equivalent.
+
+The selected Online Boutique services are gRPC services, while the configured
+latency and load queries read HTTP server duration metrics. No evidence was
+found that these HTTP series represent the gRPC request paths used by the
+modeled services. They may be absent or measure a different endpoint. The
+current code therefore does not prove that the live values correspond to the
+training features.
+
+Finding: the names and query mapping exist, but metric-definition and unit
+equivalence is unverified and likely mismatched for gRPC service request
+latency/load. This is a blocker for live scoring.
+
+3. Ten observations and sampling cadence
+----------------------------------------
+The exporter derives cadence from each RCAEval dataset and rejects inconsistent
+intervals; inspected diagnostics report one-second dataset intervals. The
+resulting artifact metadata and manifest carry that cadence. The live analyzer
+requests a range at the artifact cadence, checks source timestamps, requires
+ten samples, and clears a window on stale or nonconsecutive data. It does not
+intentionally fill a window by duplicating samples.
+
+Prometheus is configured with a 60-second global scrape_interval. The
+observability compose also enables Prometheus's OTLP receiver, so that scrape
+setting alone does not establish the cadence of every OTLP-pushed metric.
+However, the checked-in configuration does not establish a one-second export
+cadence for the live series. Ten distinct, consecutive one-second observations
+are therefore not guaranteed and have not been verified.
+
+Finding: no. The current setup does not prove that ten live observations are
+ten consecutive one-second samples. Configure and verify a one-second source
+export/ingestion cadence for every required metric before enabling inference.
+Do not treat query_range step interpolation as additional source observations.
+
+4. Model, scaler, threshold, and artifact identity
+--------------------------------------------------
+The offline exporter trains one model per evaluator service from pre-injection
+normal RCAEval data. It writes the model weights, scaler parameters, feature
+names, Prometheus query definitions, threshold, sequence/model configuration,
+data split, cadence, and per-file SHA-256 values into service metadata and a
+manifest. The live loader verifies file hashes, service identity, ordered
+features, feature-to-query mapping, query definitions, model dimensions,
+split ratios, threshold percentile, scaler shape/finite values, and shared
+cadence.
+
+These checks are useful, but a deployable artifact bundle is not present in the
+inspected live artifact directory. Thus, no actual live checkpoint, scaler, or
+threshold can be confirmed as belonging to one completed export. The loader
+also does not independently cross-check all duplicated manifest fields
+(including the manifest's copied threshold and feature list) against metadata,
+or validate every training_config field. The exporter writes service files
+before the final manifest and does not publish a staged directory atomically.
+
+Finding: the exporter provides a strong intended service/config/checksum
+association, but no artifacts currently exist to verify. After an explicitly
+approved offline export, validate the complete bundle and promote it as one
+immutable, versioned release. Do not export or train on live telemetry.
+
+5. Required fixes before live inference
+---------------------------------------
+1. Establish canonical training units and source definitions for CPU, latency,
+   load, and memory, then verify every live query produces the same definition,
+   aggregation, unit, and per-service population.
+2. Replace or supplement HTTP-only request latency/load queries with metrics
+   that represent the modeled gRPC services, or change the training feature
+   source and retrain offline using the same definitions. Keep the four feature
+   names/order and model architecture unchanged unless a separately reviewed
+   model update is intended.
+3. Configure and measure one-second source samples. Confirm ten distinct
+   timestamps with no gaps for all four features of a service; the current
+   one-second query step is not proof of one-second source data.
+4. Export artifacts only from the offline RCAEval training pipeline. Validate
+   the complete manifest, checksums, service identities, queries, scaler,
+   threshold, cadence, and model configuration together before deployment.
+5. Add a preflight that reports missing series, label mismatches, unit/cadence
+   mismatches, and unavailable artifacts as not-ready. Do not emit anomaly or
+   root-cause claims when any service is not ready.
+
+6. Impact on Stage 2 and interpretation
+---------------------------------------
+The live route passes available Stage 1 results to the evaluator's existing
+dependency-graph/PageRank ranking logic. Stage 2 ranks candidates from the
+observed anomaly severity and onset; it does not prove a root cause. Until the
+Stage 1 compatibility and artifact blockers above are cleared, the route must
+not be used as evidence that its live rankings are reliable.

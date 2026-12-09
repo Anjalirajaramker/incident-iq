@@ -1,0 +1,42 @@
+{
+  "run_id": "20261208T152827392392Z",
+  "created_at_utc": "2026-12-08T15:28:27.392709+00:00",
+  "dataset_dir": "/Users/abhiram/project/incidentiq/incidentiq-backend/datasets/rcaeval",
+  "output_dir": "/Users/abhiram/project/incidentiq/incidentiq-backend/ml/results/final_benchmark_60_20_20",
+  "configuration": {
+    "expected_experiments": 125,
+    "services": [
+      "adservice",
+      "cartservice",
+      "checkoutservice",
+      "currencyservice",
+      "productcatalogservice"
+    ],
+    "fault_types": [
+      "cpu",
+      "mem",
+      "disk",
+      "delay",
+      "loss"
+    ],
+    "sequence_length": 10,
+    "hidden_size": 32,
+    "num_layers": 2,
+    "epochs": 10,
+    "batch_size": 128,
+    "learning_rate": 0.001,
+    "train_ratio": 0.6,
+    "calibration_ratio": 0.2,
+    "held_out_normal_ratio": 0.2,
+    "threshold_percentile": 95,
+    "random_state": 42,
+    "device": "cpu",
+    "metric": "MRR@5",
+    "mrr_at_5_definition": "Reciprocal rank of the ground-truth service when rank <= 5; otherwise zero.",
+    "historical_comparison": {
+      "AC@1": 0.824,
+      "AC@3": 0.968,
+      "MRR@5": 0.8952
+    }
+  }
+}

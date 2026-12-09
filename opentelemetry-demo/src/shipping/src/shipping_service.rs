@@ -4,6 +4,7 @@
 use actix_web::{post, web, HttpResponse, Responder};
 use open_feature::provider::FeatureProvider;
 use open_feature::EvaluationContext;
+use std::sync::atomic::{AtomicU64, Ordering};
 use tracing::{error, event, info, warn, Level};
 
 mod quote;
@@ -17,6 +18,71 @@ pub use shipping_types::*;
 
 const NANOS_MULTIPLE: u32 = 10000000u32;
 const MAX_SLOWDOWN_SECS: i64 = 10;
+const MAX_INCIDENTIQ_DELAY_MS: i64 = 5000;
+static INCIDENTIQ_REQUEST_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+
+fn incidentiq_fault_injection_enabled() -> bool {
+    matches!(
+        std::env::var("INCIDENTIQ_FAULT_INJECTION_ENABLED").as_deref(),
+        Ok("true")
+    )
+}
+
+async fn incidentiq_fault_value(
+    flag_provider: &dyn FeatureProvider,
+    flag_name: &'static str,
+) -> i64 {
+    if !incidentiq_fault_injection_enabled() {
+        return 0;
+    }
+
+    flag_provider
+        .resolve_int_value(flag_name, &EvaluationContext::default())
+        .await
+        .map(|result| result.value)
+        .unwrap_or_else(|err| {
+            warn!(
+                name: "incidentiq.fault.flag_evaluation_failed",
+                flag = flag_name,
+                error = ?err
+            );
+            0
+        })
+}
+
+fn incidentiq_fault_sample(percent: i64) -> bool {
+    if !(0..=100).contains(&percent) {
+        error!(
+            name: "incidentiq.fault.invalid_percentage",
+            percent,
+            "Ignoring invalid local fault-injection percentage"
+        );
+        return false;
+    }
+
+    if percent == 0 {
+        return false;
+    }
+    if percent == 100 {
+        return true;
+    }
+
+    let mut current = INCIDENTIQ_REQUEST_SEQUENCE.load(Ordering::Relaxed);
+    loop {
+        let next = current
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        match INCIDENTIQ_REQUEST_SEQUENCE.compare_exchange_weak(
+            current,
+            next,
+            Ordering::Relaxed,
+            Ordering::Relaxed,
+        ) {
+            Ok(_) => return next % 100 < percent as u64,
+            Err(observed) => current = observed,
+        }
+    }
+}
 
 fn destination_country(address: Option<&Address>) -> String {
     address
@@ -27,9 +93,60 @@ fn destination_country(address: Option<&Address>) -> String {
 }
 
 #[post("/get-quote")]
-pub async fn get_quote(req: web::Json<GetQuoteRequest>) -> impl Responder {
+pub async fn get_quote(
+    req: web::Json<GetQuoteRequest>,
+    flag_provider: web::Data<dyn FeatureProvider>,
+) -> impl Responder {
     let start = std::time::Instant::now();
     let itemct: u32 = req.items.iter().map(|item| item.quantity as u32).sum();
+
+    let unavailable_percent = incidentiq_fault_value(
+        flag_provider.as_ref(),
+        "incidentIqShippingUnavailablePercent",
+    )
+    .await;
+    if incidentiq_fault_sample(unavailable_percent) {
+        warn!(
+            name: "incidentiq.fault.shipping_unavailable",
+            http.response.status_code = 503,
+            "Returning injected local shipping unavailability"
+        );
+        return HttpResponse::ServiceUnavailable().finish();
+    }
+
+    let failure_percent = incidentiq_fault_value(
+        flag_provider.as_ref(),
+        "incidentIqShippingHttp500Percent",
+    )
+    .await;
+    if incidentiq_fault_sample(failure_percent) {
+        error!(
+            name: "incidentiq.fault.shipping_http_500",
+            http.response.status_code = 500,
+            "Returning injected local HTTP 500"
+        );
+        return HttpResponse::InternalServerError().finish();
+    }
+
+    let delay_ms = incidentiq_fault_value(
+        flag_provider.as_ref(),
+        "incidentIqShippingLatencyMs",
+    )
+    .await;
+    if (0..=MAX_INCIDENTIQ_DELAY_MS).contains(&delay_ms) && delay_ms > 0 {
+        info!(
+            name: "incidentiq.fault.shipping_latency",
+            demo.shipping.delay_ms = delay_ms,
+            "Applying bounded local shipping latency"
+        );
+        actix_web::rt::time::sleep(std::time::Duration::from_millis(delay_ms as u64)).await;
+    } else if delay_ms != 0 {
+        error!(
+            name: "incidentiq.fault.invalid_latency",
+            delay_ms,
+            "Ignoring invalid local shipping latency"
+        );
+    }
 
     let quote = match create_quote_from_count(itemct).await {
         Ok(q) => q,

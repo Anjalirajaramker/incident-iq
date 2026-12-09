@@ -206,6 +206,8 @@ services:
     environment:
       - OPAMP_SERVER_ENDPOINT=wss://${OPAMP_SERVER_HOST}:4320/v1/opamp
       - OPAMP_SERVER_TLS_INSECURE_SKIP_VERIFY=true
+      - OTEL_METRIC_EXPORT_INTERVAL=1000
+      - OTEL_METRIC_EXPORT_TIMEOUT=500
     depends_on:
       opamp-server:
         condition: service_healthy
@@ -214,6 +216,8 @@ services:
     environment:
       - OPAMP_SERVER_ENDPOINT=wss://${OPAMP_SERVER_HOST}:4320/v1/opamp
       - OPAMP_SERVER_TLS_INSECURE_SKIP_VERIFY=true
+      - OTEL_METRIC_EXPORT_INTERVAL=1000
+      - OTEL_METRIC_EXPORT_TIMEOUT=500
     depends_on:
       opamp-server:
         condition: service_healthy
